@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 680px; margin: 24px auto; padding: 0 16px; color: #222; }
+    h2 { margin-bottom: 4px; }
+    .sub { color: #666; font-size: 14px; margin-bottom: 20px; }
+    .day { margin-bottom: 20px; border-bottom: 1px solid #eee; padding-bottom: 14px; }
+    .day-title { font-weight: 600; margin-bottom: 8px; }
+    .slots { display: flex; flex-wrap: wrap; gap: 8px; }
+    button.slot {
+      padding: 8px 12px; border: 1px solid #1a73e8; background: #fff; color: #1a73e8;
+      border-radius: 6px; cursor: pointer; font-size: 13px;
+    }
+    button.slot:hover:not(:disabled) { background: #e8f0fe; }
+    button.slot:disabled { border-color: #ddd; color: #aaa; background: #f7f7f7; cursor: not-allowed; text-decoration: line-through; }
+    button.slot.selected { background: #1a73e8; color: #fff; }
+    form { margin-top: 20px; padding: 16px; border: 1px solid #e0e0e0; border-radius: 8px; display: none; }
+    input, textarea { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 12px; border: 1px solid #ccc; border-radius: 4px; }
+    button.submit { background: #1a73e8; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+    #status { margin-top: 16px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <h2>Schedule a Time</h2>
+  <div class="sub">Unavailable and already-booked times are disabled automatically.</div>
+  <div id="calendar">Loading availability...</div>
+
+  <form id="bookingForm">
+    <h3 id="selectedLabel" style="margin-top:0;"></h3>
+    <label>Name</label>
+    <input type="text" id="name" required>
+    <label>Email</label>
+    <input type="email" id="email" required>
+    <label>Notes (optional)</label>
+    <textarea id="notes" rows="2"></textarea>
+    <button type="submit" class="submit">Confirm Booking</button>
+  </form>
+
+  <div id="status"></div>
+
+  <script>
+    let chosen = null;
+
+    function loadSlots() {
+      google.script.run.withSuccessHandler(renderDays).getAvailableSlots();
+    }
+
+    function renderDays(days) {
+      const container = document.getElementById('calendar');
+      if (!days.length) {
+        container.innerHTML = '<p>No slots available right now.</p>';
+        return;
+      }
+      container.innerHTML = '';
+      days.forEach(d => {
+        const div = document.createElement('div');
+        div.className = 'day';
+        div.innerHTML = `<div class="day-title">${d.label}</div>`;
+        const row = document.createElement('div');
+        row.className = 'slots';
+        d.slots.forEach(s => {
+          const btn = document.createElement('button');
+          btn.className = 'slot';
+          btn.textContent = `${s.start} – ${s.end}`;
+          btn.disabled = !s.available;
+          btn.onclick = () => selectSlot(btn, s, d.label);
+          row.appendChild(btn);
+        });
+        div.appendChild(row);
+        container.appendChild(div);
+      });
+    }
+
+    function selectSlot(btn, slot, label) {
+      document.querySelectorAll('button.slot').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      chosen = slot;
+      document.getElementById('selectedLabel').textContent = `${label} (${slot.start} – ${slot.end})`;
+      document.getElementById('bookingForm').style.display = 'block';
+      document.getElementById('status').textContent = '';
+    }
+
+    document.getElementById('bookingForm').onsubmit = function(e) {
+      e.preventDefault();
+      if (!chosen) return;
+      const status = document.getElementById('status');
+      status.textContent = 'Booking...';
+      google.script.run.withSuccessHandler(res => {
+        status.textContent = res.message;
+        status.style.color = res.ok ? 'green' : 'crimson';
+        if (res.ok) {
+          document.getElementById('bookingForm').style.display = 'none';
+          document.getElementById('bookingForm').reset();
+          loadSlots();
+        }
+      }).bookSlot({
+        ...chosen,
+        name: document.getElementById('name').value,
+        email: document.getElementById('email').value,
+        notes: document.getElementById('notes').value
+      });
+    };
+
+    loadSlots();
+  </script>
+</body>
+</html>
