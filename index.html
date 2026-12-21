@@ -1,10 +1,13 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schedule a Time</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 680px; margin: 24px auto; padding: 0 16px; color: #222; }
-    h2 { margin-bottom: 4px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    h2 { margin: 0; }
     .sub { color: #666; font-size: 14px; margin-bottom: 20px; }
     .day { margin-bottom: 20px; border-bottom: 1px solid #eee; padding-bottom: 14px; }
     .day-title { font-weight: 600; margin-bottom: 8px; }
@@ -16,18 +19,60 @@
     button.slot:hover:not(:disabled) { background: #e8f0fe; }
     button.slot:disabled { border-color: #ddd; color: #aaa; background: #f7f7f7; cursor: not-allowed; text-decoration: line-through; }
     button.slot.selected { background: #1a73e8; color: #fff; }
-    form { margin-top: 20px; padding: 16px; border: 1px solid #e0e0e0; border-radius: 8px; display: none; }
+    .card { margin-top: 20px; padding: 16px; border: 1px solid #e0e0e0; border-radius: 8px; display: none; background: #fafafa; }
     input, textarea { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 12px; border: 1px solid #ccc; border-radius: 4px; }
-    button.submit { background: #1a73e8; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+    input[type="checkbox"] { width: auto; margin-right: 6px; }
+    .row { display: flex; gap: 12px; }
+    .row > div { flex: 1; }
+    button.btn { background: #1a73e8; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+    button.btn-outline { background: #fff; color: #1a73e8; border: 1px solid #1a73e8; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; }
     #status { margin-top: 16px; font-weight: 500; }
+    .inline-label { display: flex; align-items: center; margin-bottom: 10px; font-size: 14px; }
   </style>
 </head>
 <body>
-  <h2>Schedule a Time</h2>
+  <header>
+    <h2>Schedule a Time</h2>
+    <button class="btn-outline" onclick="toggleAdmin()">Admin Login</button>
+  </header>
   <div class="sub">Unavailable and already-booked times are disabled automatically.</div>
+
+  <!-- Admin Panel -->
+  <div id="adminPanel" class="card">
+    <div id="adminLoginBox">
+      <h3 style="margin-top:0;">Admin Login</h3>
+      <input type="password" id="adminPwInput" placeholder="Enter your ADMIN_PASSWORD">
+      <button class="btn" onclick="loginAdmin()">Unlock Admin</button>
+    </div>
+
+    <div id="adminControls" style="display:none;">
+      <h3 style="margin-top:0;">Availability Settings</h3>
+      <label class="inline-label"><input type="checkbox" id="cfgSat"> Allow Saturday</label>
+      <label class="inline-label"><input type="checkbox" id="cfgSun"> Allow Sunday</label>
+      <div class="row">
+        <div><label>Start Hour (0–23)</label><input type="number" id="cfgStart" min="0" max="23"></div>
+        <div><label>End Hour (1–24)</label><input type="number" id="cfgEnd" min="1" max="24"></div>
+        <div><label>Slot Minutes</label><input type="number" id="cfgMins" min="15" step="15"></div>
+      </div>
+      <button class="btn" onclick="saveSettings()">Save Settings</button>
+
+      <hr style="margin:20px 0; border:none; border-top:1px solid #ddd;">
+      <h3 style="margin-top:0;">Block Travel / Busy Time</h3>
+      <div class="row">
+        <div><label>Date</label><input type="date" id="blkDate"></div>
+        <div><label>Start</label><input type="time" id="blkStart"></div>
+        <div><label>End</label><input type="time" id="blkEnd"></div>
+      </div>
+      <label>Reason</label>
+      <input type="text" id="blkReason" placeholder="e.g. Travel time">
+      <button class="btn" onclick="addBlock()">Add Block</button>
+    </div>
+    <div id="adminStatus" style="margin-top:10px; font-size:13px;"></div>
+  </div>
+
   <div id="calendar">Loading availability...</div>
 
-  <form id="bookingForm">
+  <form id="bookingForm" class="card">
     <h3 id="selectedLabel" style="margin-top:0;"></h3>
     <label>Name</label>
     <input type="text" id="name" required>
@@ -35,16 +80,47 @@
     <input type="email" id="email" required>
     <label>Notes (optional)</label>
     <textarea id="notes" rows="2"></textarea>
-    <button type="submit" class="submit">Confirm Booking</button>
+    <button type="submit" class="btn">Confirm Booking</button>
   </form>
 
   <div id="status"></div>
 
   <script>
-    let chosen = null;
+    // 1. Replace this with your Apps Script Web App URL (ends in /exec)
+    const WEB_APP_URL = "PASTE_YOUR_EXEC_URL_HERE";
 
-    function loadSlots() {
-      google.script.run.withSuccessHandler(renderDays).getAvailableSlots();
+    let chosen = null;
+    let adminPassword = "";
+
+    async function apiPost(payload) {
+      const res = await fetch(WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return res.json();
+    }
+
+    async function loadSlots() {
+      const container = document.getElementById('calendar');
+      if (WEB_APP_URL.includes("PASTE_YOUR_EXEC_URL_HERE")) {
+        container.innerHTML = '<p style="color:crimson;">Please paste your Google Apps Script /exec URL into WEB_APP_URL in index.html.</p>';
+        return;
+      }
+      try {
+        const res = await fetch(WEB_APP_URL);
+        const data = await res.json();
+        if (data.settings) {
+          document.getElementById('cfgSat').checked = data.settings.allowSaturday;
+          document.getElementById('cfgSun').checked = data.settings.allowSunday;
+          document.getElementById('cfgStart').value = data.settings.startHour;
+          document.getElementById('cfgEnd').value = data.settings.endHour;
+          document.getElementById('cfgMins').value = data.settings.slotMinutes;
+        }
+        renderDays(data.days || []);
+      } catch (err) {
+        container.innerHTML = '<p style="color:crimson;">Could not load slots. Check your Web App URL and deployment permissions ("Anyone").</p>';
+      }
     }
 
     function renderDays(days) {
@@ -82,12 +158,20 @@
       document.getElementById('status').textContent = '';
     }
 
-    document.getElementById('bookingForm').onsubmit = function(e) {
+    document.getElementById('bookingForm').onsubmit = async function(e) {
       e.preventDefault();
       if (!chosen) return;
       const status = document.getElementById('status');
+      status.style.color = '#222';
       status.textContent = 'Booking...';
-      google.script.run.withSuccessHandler(res => {
+      try {
+        const res = await apiPost({
+          action: 'book',
+          ...chosen,
+          name: document.getElementById('name').value,
+          email: document.getElementById('email').value,
+          notes: document.getElementById('notes').value
+        });
         status.textContent = res.message;
         status.style.color = res.ok ? 'green' : 'crimson';
         if (res.ok) {
@@ -95,13 +179,66 @@
           document.getElementById('bookingForm').reset();
           loadSlots();
         }
-      }).bookSlot({
-        ...chosen,
-        name: document.getElementById('name').value,
-        email: document.getElementById('email').value,
-        notes: document.getElementById('notes').value
-      });
+      } catch (err) {
+        status.style.color = 'crimson';
+        status.textContent = 'Network error while booking. Please try again.';
+      }
     };
+
+    function toggleAdmin() {
+      const panel = document.getElementById('adminPanel');
+      panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+    }
+
+    async function loginAdmin() {
+      const pw = document.getElementById('adminPwInput').value;
+      const st = document.getElementById('adminStatus');
+      st.textContent = 'Verifying...';
+      const res = await apiPost({ action: 'verifyAdmin', adminPassword: pw });
+      if (res.ok) {
+        adminPassword = pw;
+        document.getElementById('adminLoginBox').style.display = 'none';
+        document.getElementById('adminControls').style.display = 'block';
+        st.style.color = 'green';
+        st.textContent = 'Unlocked.';
+      } else {
+        st.style.color = 'crimson';
+        st.textContent = res.message || 'Wrong password.';
+      }
+    }
+
+    async function saveSettings() {
+      const st = document.getElementById('adminStatus');
+      st.textContent = 'Saving...';
+      const res = await apiPost({
+        action: 'saveSettings',
+        adminPassword,
+        allowSaturday: document.getElementById('cfgSat').checked,
+        allowSunday: document.getElementById('cfgSun').checked,
+        startHour: Number(document.getElementById('cfgStart').value),
+        endHour: Number(document.getElementById('cfgEnd').value),
+        slotMinutes: Number(document.getElementById('cfgMins').value)
+      });
+      st.style.color = res.ok ? 'green' : 'crimson';
+      st.textContent = res.message;
+      if (res.ok) loadSlots();
+    }
+
+    async function addBlock() {
+      const st = document.getElementById('adminStatus');
+      st.textContent = 'Adding block...';
+      const res = await apiPost({
+        action: 'addBlock',
+        adminPassword,
+        date: document.getElementById('blkDate').value,
+        start: document.getElementById('blkStart').value,
+        end: document.getElementById('blkEnd').value,
+        reason: document.getElementById('blkReason').value
+      });
+      st.style.color = res.ok ? 'green' : 'crimson';
+      st.textContent = res.message;
+      if (res.ok) loadSlots();
+    }
 
     loadSlots();
   </script>
