@@ -512,15 +512,7 @@
       const loading = document.getElementById('loading');
       const bookingArea = document.getElementById('bookingArea');
       const badge = document.getElementById('syncBadge');
-
-      if (!WEB_APP_URL || WEB_APP_URL.includes("https://script.google.com/macros/s/AKfycbzwoy0_rFEvP2-g8FwwOWiAlEF6jlbEZkXYUyFphK_wtfLAU5vQIwpEF4weVyhMUP-o/exec")) {
-        loading.innerHTML = '<span style="color:#dc2626;">Please paste your Google Apps Script <strong>/exec</strong> URL into <code>WEB_APP_URL</code> in <code>index.html</code>.</span>';
-        badge.textContent = '● Not connected';
-        badge.style.background = '#fef2f2';
-        badge.style.color = '#dc2626';
-        return;
-      }
-
+      
       try {
         loading.style.display = 'block';
         bookingArea.style.display = 'none';
